@@ -1,0 +1,14 @@
+{
+  "idle": ["requesting_microphone", "connecting"],
+  "requesting_microphone": ["connecting", "idle", "failed"],
+  "connecting": ["speaking", "listening", "speech_detected", "interrupted", "reconnecting", "completed", "failed", "idle"],
+  "listening": ["speech_detected", "processing", "generating", "reconnecting", "completed", "failed", "idle"],
+  "speech_detected": ["processing", "listening", "generating", "reconnecting", "completed", "failed", "idle"],
+  "processing": ["generating", "speech_detected", "listening", "reconnecting", "completed", "failed", "idle"],
+  "generating": ["speaking", "interrupted", "listening", "reconnecting", "completed", "failed", "idle"],
+  "speaking": ["interrupted", "listening", "reconnecting", "completed", "failed", "idle"],
+  "interrupted": ["speech_detected", "processing", "generating", "listening", "reconnecting", "completed", "failed", "idle"],
+  "reconnecting": ["listening", "completed", "failed", "idle"],
+  "completed": ["idle", "requesting_microphone", "connecting"],
+  "failed": ["idle", "requesting_microphone", "connecting"]
+}
