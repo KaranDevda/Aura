@@ -362,9 +362,11 @@ def test_moss_check_needs_a_real_inference_reply(api, monkeypatch):
 def test_cancel_over_websocket_shows_everywhere(shop, care_id):
     with shop.websocket_connect("/ws/voice") as ws:
         start(ws, care_id)
-        for text in ("mera order abhi tak deliver nahi hua", "ORD-1004", "actually cancel karna hai", "3210"):
+        for turn, text in enumerate(("mera order abhi tak deliver nahi hua", "ORD-1004", "actually cancel karna hai", "3210"), 1):
             speak(ws, text)
             until(ws, "turn_done")
+            if turn < 4:
+                played(ws, turn)
         ws.send_json({"type": "playback", "turn": 4, "event": "started", "audible_ms": 900})
         ws.send_json({"type": "barge_in", "turn": 4, "heard_text": "ORD-1004 ko"})
         until(ws, "interrupted")

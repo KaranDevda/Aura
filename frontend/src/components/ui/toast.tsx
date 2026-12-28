@@ -11,7 +11,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const next = useRef(0)
   const push = useCallback((message: string, error?: boolean) => {
     const id = next.current++
-    setItems((x) => [...x, { id, message, error }])
+    setItems((x) => [...x.filter((i) => i.message !== message), { id, message, error }].slice(-4)) // the same message again replaces the old one
     setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), error ? 7000 : 3200)
   }, [])
   return (

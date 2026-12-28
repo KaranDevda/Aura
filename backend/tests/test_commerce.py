@@ -189,11 +189,37 @@ async def test_moss_cannot_skip_verification_eligibility_or_confirmation(care_id
     assert [t["result"].get("code") for t in used] == ["verification_required", None, "verification_required", "verification_required", "digits_not_given"]
     _, used = await say(o, "last four digits are 3210")
     assert used[0]["result"]["verified"]  # the server fills in the digits the customer said
-    assert [t["result"].get("code") for t in used[1:]] == ["eligibility_check_required", None, "confirmation_required", "confirmation_required"]
+    assert [(t["requested_by"], t["result"].get("code")) for t in used[1:]] == [
+        ("model", "eligibility_check_required"), ("model", None), ("orchestrator", "confirmation_required"), ("model", "confirmation_required"), ("model", "confirmation_required")]
     assert order("ORD-1004").status == "placed"
     _, used = await say(o, "yes")
     assert used[0]["result"]["cancel_reference"] == order("ORD-1004").cancel_reference
     assert "ORD-1004" in moss.body(0)["input"][-1]["content"]
+
+
+async def test_one_yes_is_enough_when_the_model_asks_before_calling_the_tool(care_id):
+    """Seen with the real model: it checks eligibility, asks, and calls cancel_order only after the yes."""
+    lookup, check = tool_reply("lookup_order", {"order_id": "ORD-1004"}), tool_reply("get_cancellation_eligibility", {"order_id": "ORD-1004"})
+    cancel = tool_reply("cancel_order", {"order_id": "ORD-1004"})
+    moss = FakeMoss(lookup, text_reply("Digits batayiye?"), lookup, check, text_reply("Refund milega. Cancel kar doon?"), cancel, text_reply("Ho gaya."))
+    o = care(care_id, moss.client)
+    await say(o, "mujhe order 1004 cancel karna hai")
+    assert "Reply in Hinglish" in moss.body(0)["input"][-1]["content"].splitlines()[-1]
+    await say(o, "three two one zero")
+    assert order("ORD-1004").status == "placed"
+    _, used = await say(o, "haan, please cancel it")
+    assert used[0]["result"]["ok"] and order("ORD-1004").status == "cancelled"
+
+
+async def test_a_yes_to_nothing_cancels_nothing(care_id):
+    """The model forgot to ask. The next yes was about something else."""
+    lookup, check = tool_reply("lookup_order", {"order_id": "ORD-1004"}), tool_reply("get_cancellation_eligibility", {"order_id": "ORD-1004"})
+    moss = FakeMoss(lookup, text_reply("Digits?"), lookup, check, text_reply("One moment please."), tool_reply("cancel_order", {"order_id": "ORD-1004"}), text_reply("Shall I cancel it?"))
+    o = care(care_id, moss.client)
+    await say(o, "cancel order 1004")
+    await say(o, "three two one zero")
+    _, used = await say(o, "yes ok")
+    assert used[0]["result"]["code"] == "confirmation_required" and order("ORD-1004").status == "placed"
 
 
 async def test_moss_cannot_use_an_order_the_customer_never_named(care_id):

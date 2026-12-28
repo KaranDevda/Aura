@@ -61,6 +61,21 @@ def is_small_talk(text: str) -> bool:
     return bool(w) and len(w) <= 10 and all(x in _SMALL_TALK for x in w)
 
 
+# Said while listening, not to take over: “haan”, “achha”, “okay”.
+_BACKCHANNEL = set("hmm hm mhm mm hmmm haan han haa ha ji ok okay achha accha acha theek thik hai right yes yeah yep uh um oh aha huh हाँ हां हम्म जी अच्छा ठीक है ओके".split())
+# One of these is enough to stop the agent at once.
+_STOP_WORDS = set("wait stop hold ruko rukiye ruk suno suniye sorry excuse hello no nahi nahin nope actually listen cancel रुको रुकिए सुनो सुनिए नहीं हैलो हेलो सॉरी".split())
+
+
+def takes_the_floor(text: str, final: bool = False, answering: bool = False) -> bool:
+    """Do these words, spoken over the agent, mean “let me speak”? `answering`: the agent has a question open, so a plain yes counts too."""
+    w = words(text)
+    if answering and any(x in YES or x in NOT_YES for x in w):
+        return True
+    real = [x for x in w if x not in _BACKCHANNEL]
+    return bool(set(real) & _STOP_WORDS) or len(real) >= (1 if final else 2)
+
+
 def parse_date(text: str, today: date) -> date | None:
     t = text.lower()
     ws = set(words(t))
@@ -198,6 +213,8 @@ def detect_intent(text: str, allowed: set[str] | None = None, weak: bool = True)
 
 # ---- numbers said aloud
 _DIGIT = {**{k: str(v) for k, v in _NUM.items()}, "zero": "0", "oh": "0", "shunya": "0", "sifar": "0", "jeero": "0", "ज़ीरो": "0", "जीरो": "0", "शून्य": "0"}
+
+DIGIT_WORDS = set(_DIGIT) - {"do"}  # “do” is also “give” and “please do”
 
 
 def spoken_digits(text: str) -> str:

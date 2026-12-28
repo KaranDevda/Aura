@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { ALLOWED, canMove, type Phase } from '../lib/callState'
-import { EchoGuard, TurnDetector, type Agent } from '../lib/turnDetector'
+import { EchoGuard, NearVoice, TurnDetector, type Agent } from '../lib/turnDetector'
 import { accept, initial, reducer, type Call, type VoiceState } from '../lib/voiceState'
 
 const run = (s: VoiceState, ...events: Record<string, any>[]) => events.reduce<VoiceState>((x, event) => reducer(x, { type: 'server', event }), s)
@@ -48,23 +48,52 @@ test('quiet line: speech, silence, a click and a short pause', () => {
   expect(feed(d, 0.05, 400)).toEqual(['end'])
 })
 
-test('talking over the agent: paused within 100 ms, cut off once speech goes on', () => {
+test('a voice over the agent pauses it, and only words from the server give the customer the floor', () => {
   const d = new TurnDetector()
-  expect(feed(d, 0.95, 96, 'audible')).toEqual(['hold'])
-  expect(feed(d, 0.95, 600, 'audible')).toEqual(['barge'])
-  expect(d.state).toBe('speaking')
+  expect(feed(d, 0.95, 128, 'audible')).toEqual(['hold'])
+  expect(feed(d, 0.95, 900, 'audible')).toEqual([]) // still waiting for words
+  d.confirm()
+  expect(feed(d, 0.95, 300)).toEqual([])
   expect(feed(d, 0.02, 400)).toEqual(['end'])
 })
 
-test('a cough or echo only pauses the agent, and three of them switch voice interruption off for that reply', () => {
+test('without words the agent carries on: soon after a cough, at the latest after two seconds of noise', () => {
+  const until = (p: number, first: number) => { const d = new TurnDetector(); feed(d, 0.95, first, 'audible'); let t = 0; while (!d.push(p, 'audible')) t += 32; return t }
+  expect(until(0.02, 128)).toBeLessThan(700)
+  expect(until(0.95, 128)).toBeLessThan(2000)
+})
+
+test('three false alarms switch voice interruption off for that reply', () => {
   const d = new TurnDetector()
   for (let i = 0; i < 3; i++) {
-    expect(feed(d, 0.98, 256, 'audible').at(0)).toBe('hold')
-    expect(feed(d, 0.02, 500, 'audible')).toEqual(['release'])
+    expect(feed(d, 0.98, 288, 'audible').at(0)).toBe('hold')
+    expect(feed(d, 0.02, 1100, 'audible')).toEqual(['release'])
   }
   expect(feed(d, 0.98, 1000, 'audible')).toEqual([])
   d.newReply()
-  expect(feed(d, 0.98, 96, 'audible')).toEqual(['hold'])
+  expect(feed(d, 0.98, 128, 'audible')).toEqual(['hold'])
+})
+
+test('the loudest voice is the customer, a television is not', () => {
+  const n = new NearVoice(), hear = (mic: number, frames: number) => { for (let i = 0; i < frames; i++) n.push(mic, 0.95, true) }
+  hear(0.01, 60)
+  expect([n.near(), n.near(true)]).toEqual([true, false]) // only the television so far: it may be a quiet customer, but it does not stop the greeting
+  hear(0.12, 20)
+  expect(n.near(true)).toBe(true)
+  hear(0.01, 8)
+  expect([n.near(), n.worth]).toEqual([false, true]) // 21 dB quieter, with half a second of grace for the recognizer
+  hear(0.01, 12)
+  expect(n.worth).toBe(false)
+  hear(0.05, 5)
+  expect([n.near(), n.near(true), n.worth]).toEqual([true, true, true]) // the customer again, softer than before
+})
+
+test('a quiet customer in a quiet room is heard', () => {
+  const n = new NearVoice()
+  for (let i = 0; i < 30; i++) n.push(0.007, 0.9, true)
+  expect(n.near()).toBe(true)
+  n.met = true
+  expect(n.near(true)).toBe(true)
 })
 
 test('a voice that echo cancellation cannot remove never interrupts itself', () => {

@@ -1,18 +1,20 @@
 # Moss benchmark report
 
-**Moss status: not measured yet.** No Moss key has been available, so there are no results. Do not quote a Moss latency for this project until the table below is filled in. The voice pipeline around it has been measured, see [Voice pipeline](#voice-pipeline-without-moss).
-
 ## Results
 
 | Measure | Value |
 |---|---|
-| Date and place | |
-| Model | |
-| Samples (succeeded / failed) | |
-| Time to first token, p50 | |
-| Time to first token, p95 | |
-| Fastest / slowest | |
-| Under 200 ms | |
+| Date and place | 28 December 2026, development laptop (Apple M4) |
+| Model | `moss/fastlane-1` |
+| Samples (succeeded / failed) | 30 / 0 |
+| Time to first token, p50 | 157 ms |
+| Time to first token, p95 | 244 ms |
+| Fastest / slowest | 135 ms / 320 ms |
+| Under 200 ms | 27 of 30 |
+
+These are short prompts without tools. In a real call the prompt is longer, and first tokens took 205 to 298 ms.
+
+A few test calls with Moss and Sarvam, too few for percentiles: the reply was heard 1.1 to 1.4 s after the customer stopped speaking, and about 2 s when the agent looked up an order first. Those figures include the pause that ends a turn.
 
 ## How to run it
 
@@ -49,6 +51,7 @@ Measured on 27 December 2026. **No language model is included**: the offline rul
 - **Providers:** Chrome speech recognition (a Google network service) and the built-in macOS voice.
 - **Speech:** six generated English and Hinglish sentences played into the microphone input. No turn was lost.
 - **Interruptions:** 22 attempts at three combinations of voice level and echo, all understood and answered once. In 4 the agent was between two words, so there was no sound to time.
+- The interruption figures are from the version of 27 December. Since 28 December the detector waits for one more 32 ms frame before it pauses the agent, and words decide whether the reply stops. Three interruptions timed on that version took 108, 128 and 139 ms.
 - About 500 ms of every turn is the deliberate pause that tells a finished sentence from a short break. Settings: `TURN_SILENCE_MS`, `TURN_SILENCE_UNSURE_MS`, `TURN_SILENCE_UNFINISHED_MS`.
 
 ## Reading the numbers

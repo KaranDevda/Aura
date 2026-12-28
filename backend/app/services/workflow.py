@@ -152,7 +152,7 @@ class State:
     languages: list[str] = field(default_factory=list)  # one per customer turn
     greeted: bool = False
     offered: dict[tuple[str, str], list[str]] = field(default_factory=dict)  # (service, date) -> times the DB returned
-    staged: dict | None = None  # {"action", "args", "confirmed"}
+    staged: dict | None = None  # {"action", "args", "confirmed", "asked"}. A yes counts only once the customer was asked
     done: set[str] = field(default_factory=set)
     faq_done: bool = False
     misses: int = 0
@@ -319,7 +319,7 @@ class Runtime:
         intent = nlu.detect_intent(text, self.intents)
         busy = self.busy
 
-        if s.staged and not s.staged["confirmed"]:
+        if s.staged and not s.staged["confirmed"] and s.staged["asked"]:
             action = s.staged["action"]
             other = intent if intent in ("human", "callback", "faq", "ticket", "return_status", "refund_status") or (intent == "cancel" and action != "cancel_booking") else None
             clean = text
@@ -405,6 +405,20 @@ class Runtime:
             if name == "cancel_order":
                 s.changed.add(order)
 
+    def prepare(self) -> tuple[str, dict, dict] | None:
+        """An order was found eligible: hold its cancellation for a yes now. Models tend to ask the customer first and call the tool later,
+        and the yes would then have nothing to confirm."""
+        s, order, node = self.s, self.order_id, self.locate()[0]
+        if s.intent != "cancel_order" or s.staged or not s.eligible.get(order, {}).get("eligible") or not (node.type == "confirmation" and node.config.phase == "ask"):
+            return None
+        s.staged = {"action": "cancel_order", "args": {"order_id": order}, "confirmed": False, "asked": False}
+        return "cancel_order", {"order_id": order}, {"ok": False, "code": "confirmation_required", "details": {"order_id": order}, "message": "Prepared by the server. Nothing has been changed yet."}
+
+    def agent_said(self, text: str):
+        """The reply is complete. If it put the question, the customer's next yes counts."""
+        if self.s.staged and "?" in text:
+            self.s.staged["asked"] = True
+
     def read_back(self) -> tuple[str, dict] | None:
         """A “verify result” step after a change: the server reads the order again itself, without waiting for the model to ask."""
         node = self.locate()[0]
@@ -441,7 +455,7 @@ class Runtime:
             details = {k: v for k, v in args.items() if v}
             if name in ("reschedule_booking", "cancel_booking"):
                 details.setdefault("service", s.slots.get("service"))
-            s.staged = {"action": name, "args": details, "confirmed": False}
+            s.staged = {"action": name, "args": details, "confirmed": False, "asked": False}
             return {"ok": False, "code": "confirmation_required", "details": details,
                     "message": "Nothing has been saved yet. Read these details back in one short sentence, ask for a clear yes, and stop. "
                                "After the customer says yes, call this tool again with the same arguments."}

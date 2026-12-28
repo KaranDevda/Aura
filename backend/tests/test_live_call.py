@@ -6,14 +6,15 @@ import re
 import httpx
 import pytest
 
-from app.services import orchestrator
+from app.providers.base import SttEvent
+from app.services import nlu, orchestrator
 from app.services.call_state import ALLOWED, CallState
 from app.services.turn_taking import TurnTaker, TurnTiming, completeness
 
 from .conftest import FakeMoss, text_reply
 from .test_api import FakeStt, api, played, says, shop, speech, start, until  # noqa: F401
 
-FAST = TurnTiming(finalize_ms=30, settle_ms=30, complete_ms=60, unsure_ms=100, incomplete_ms=160, give_up_ms=60)
+FAST = TurnTiming(noise_ms=90, finalize_ms=30, settle_ms=30, complete_ms=60, unsure_ms=100, incomplete_ms=160, give_up_ms=60)
 
 
 class Taker:
@@ -48,7 +49,9 @@ async def test_nothing_is_submitted_while_the_customer_is_still_talking():
     x = Taker()
     x.t.speech_start()
     x.t.on_final("Actually mujhe order cancel karna hai.")  # recognizers finish pieces mid-speech
-    await asyncio.sleep(0.25)
+    for more in ("kyunki", "kyunki wo", "kyunki wo late", "kyunki wo late hai"):  # and keep reporting the next one
+        await asyncio.sleep(0.06)
+        x.t.on_partial(more)
     assert not x.turns
     x.t.speech_end(0)
     await asyncio.sleep(0.04)
@@ -103,7 +106,7 @@ async def test_noise_ends_quietly_and_quiet_speech_still_counts():
 
 @pytest.mark.parametrize("text,done", [
     ("mera order abhi tak deliver nahi hua hai", "finished"), ("mera order", "unfinished"), ("I want to cancel because", "unfinished"), ("yes", "finished"),
-    ("haan ji", "finished"), ("3 2", "unfinished"), ("3210", "finished"), ("my order ID is ord 1004", "finished"), ("when you call someone who is 1000", "unsure"), ("मेरा ऑर्डर नंबर", "unfinished"),
+    ("haan ji", "finished"), ("3 2", "unfinished"), ("3210", "finished"), ("my order ID is ord 1004", "finished"), ("My order I D is O R D one zero zero four.", "finished"), ("Three two one zero.", "finished"), ("three two", "unfinished"), ("मेरा ऑर्डर नंबर", "unfinished"),
     ("मुझे ऑर्डर कैंसिल करना है", "finished"), ("please check,", "unfinished"), ("where is my order?", "finished"), ("I want to know", "unfinished"),
     ("can you check whether my refund has been processed", "finished"), ("my parcel arrived", "unfinished"), ("the parcel arrived with a broken corner", "unsure")])
 def test_how_finished_a_sentence_sounds(text, done):
@@ -165,6 +168,75 @@ def test_leftover_words_while_the_agent_talks_are_not_a_turn(api, care_id):  # n
         ws.send_json({"type": "end"})
 
 
+def hear(kind, text):
+    FakeStt.instances[-1].queue.put_nowait(SttEvent(kind, text))
+
+
+@pytest.mark.parametrize("sounds,stops", [
+    ([], False),  # a cough, a door, a fan
+    ([("partial", "haan"), ("final", "Haan, achha.")], False),  # listening along
+    ([("partial", "the")], False),  # one stray word from a noisy room
+    ([("partial", "ruko")], True), ([("partial", "but what about")], True), ([("final", "Tomorrow.")], True)])
+def test_only_words_that_ask_for_the_floor_stop_the_agent(speech, api, agent_id, sounds, stops):  # noqa: F811
+    """Seen on a real call: background sound cut off three replies in a row."""
+    with api.websocket_connect("/ws/voice") as ws:
+        start(ws, agent_id)
+        ws.send_json({"type": "user_text", "text": "hello"})
+        until(ws, "audio", turn=1)
+        ws.send_json({"type": "playback", "turn": 1, "event": "started", "audible_ms": 500})
+        ws.send_json({"type": "hold", "turn": 1, "played_ms": 100, "detect_ms": 96})
+        ws.send_json({"type": "ping"})
+        until(ws, "pong")
+        for kind, text in sounds:
+            hear(kind, text)
+        if stops:
+            assert until(ws, "interrupted")[0]["turn"] == 1
+        else:
+            ws.send_json({"type": "carry_on", "turn": 1})
+            _, seen = until(ws, "turn_done", turn=1)
+            ws.send_json({"type": "playback", "turn": 1, "event": "ended"})
+            _, more = until(ws, "state", state="listening")
+            assert not [e for e in seen + more if e["type"] in ("interrupted", "partial") or (e["type"] == "transcript" and e["role"] == "customer")]
+        ws.send_json({"type": "end"})
+
+
+def test_a_short_word_recognized_late_still_stops_the_agent(speech, api, agent_id):  # noqa: F811
+    with api.websocket_connect("/ws/voice") as ws:
+        start(ws, agent_id)
+        ws.send_json({"type": "user_text", "text": "hello"})
+        until(ws, "audio", turn=1)
+        ws.send_json({"type": "playback", "turn": 1, "event": "started", "audible_ms": 500})
+        ws.send_json({"type": "hold", "turn": 1, "played_ms": 100, "detect_ms": 96})
+        ws.send_json({"type": "carry_on", "turn": 1})
+        ws.send_json({"type": "ping"})
+        until(ws, "pong")
+        hear("final", "Ruko ruko.")
+        until(ws, "interrupted")
+        assert until(ws, "transcript", role="customer")[0]["text"] == "Ruko ruko."
+        ws.send_json({"type": "end"})
+
+
+@pytest.mark.parametrize("text,final,answering,floor", [
+    ("haan", True, False, False), ("okay achha", True, False, False), ("haan", True, True, True), ("nahi", False, False, True), ("wait", False, False, True),
+    ("my order", False, False, True), ("order", False, False, False), ("order", True, False, True), ("हाँ जी", True, False, False), ("रुको", False, False, True)])
+def test_who_takes_the_floor(text, final, answering, floor):
+    assert nlu.takes_the_floor(text, final, answering) is floor
+
+
+async def test_a_noisy_room_does_not_keep_the_agent_waiting():
+    """Seen on a real call: the detector heard “speech” for 22 seconds around two sentences."""
+    x = Taker()
+    x.t.speech_start()  # and it never ends
+    x.t.on_partial("where is my")
+    x.t.on_final("where is my order?")
+    await asyncio.sleep(0.08)
+    assert not x.turns  # they may be going on
+    await asyncio.sleep(0.12)
+    x.t.on_final("")
+    await asyncio.sleep(0.03)
+    assert [t for t, _ in x.turns] == ["where is my order?"]
+
+
 def test_barge_in_twenty_times(speech, api, agent_id):  # noqa: F811
     """D. Every interruption stops that reply, keeps the new words, and answers them once."""
     with api.websocket_connect("/ws/voice") as ws:
@@ -176,11 +248,14 @@ def test_barge_in_twenty_times(speech, api, agent_id):  # noqa: F811
             until(ws, "state", state="speaking")
             ws.send_json({"type": "barge_in", "turn": turn - 1, "played_ms": 5})  # late news about the previous reply: ignored
             ws.send_json({"type": "speech_end", "silence_ms": 0})
-            ws.send_json({"type": "barge_in", "turn": turn, "played_ms": 100, "detect_ms": 96, "by": "voice"})
+            ws.send_json({"type": "hold", "turn": turn, "played_ms": 100, "detect_ms": 96})
+            ws.send_json({"type": "ping"})
+            until(ws, "pong")
+            hear("partial", "question number")
             cut, _ = until(ws, "interrupted")
-            assert cut["turn"] == turn
+            assert cut["turn"] == turn and cut["reason"] == "customer_spoke"
             ws.send_json({"type": "speech_end", "silence_ms": 600})
-            FakeStt.instances[-1].queue.put_nowait(__import__("app.providers.base", fromlist=["SttEvent"]).SttEvent("final", f"question number {turn} please?"))
+            hear("final", f"question number {turn} please?")
             said, seen = until(ws, "transcript", role="customer")
             assert said["turn"] == turn + 1 and str(turn) in said["text"]
             assert not [e for e in seen if e["type"] in ("audio", "delta") and e["turn"] <= turn]

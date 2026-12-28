@@ -93,7 +93,9 @@ The first message must be `start`, within 10 seconds.
 | binary | | Microphone audio: PCM 16-bit little-endian, 16 kHz, mono. Silence while only the agent talks. Needed only when `ready.stt` is not `browser` |
 | `speech_start` | | The voice detector heard the customer begin |
 | `speech_end` | `silence_ms` | ... and stop. The server decides whether the turn is over |
-| `barge_in` | `turn`, `by`, `played_ms?` or `heard_text?`, `detect_ms?` | The customer interrupted, by `voice` or `button` |
+| `hold` | `turn`, `played_ms`, `detect_ms` | A voice-like sound over the agent. Playback is paused, and words now decide |
+| `carry_on` | `turn` | No words came, playback goes on |
+| `barge_in` | `turn`, `played_ms?` or `heard_text?` | The Stop button, or typing over the agent |
 | `stt` | `kind`, `text` | `partial` or `final` text from the browser's recognizer. An empty final answers `stt_finalize` when nothing is left |
 | `user_text` | `text` | Typed text |
 | `playback` | `turn`, `event`, `audible_ms?` | Playback `started` or `ended` |

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { accessToken, request, wsUrl } from './api'
 import { AudioEngine, BrowserStt, BrowserVoice, MicGate, recognitionSupported, rms, ServerSink } from './audio'
 import { canMove, LIVE, type Phase } from './callState'
-import { EchoGuard, TurnDetector, type Agent } from './turnDetector'
+import { EchoGuard, NearVoice, TurnDetector, type Agent } from './turnDetector'
 import { SileroVad } from './vad'
 import { accept, initial, reducer, type Call, type NoticeInfo } from './voiceState'
 
@@ -44,7 +44,7 @@ export function useVoiceSession() {
     run: 0, // rises with every call, so nothing left over from an earlier one can act on this one
     call: { phase: 'idle', seq: 0, session: '' } as Call,
     ws: null as WebSocket | null, audio: null as AudioEngine | null, voice: new BrowserVoice(), stt: null as BrowserStt | null, gate: null as MicGate | null,
-    vad: null as SileroVad | null, turns: new TurnDetector(), echo: new EchoGuard(), barged: false, opts: null as StartOptions | null, resume: null as { id: string; token: string } | null,
+    vad: null as SileroVad | null, turns: new TurnDetector(), echo: new EchoGuard(), near: new NearVoice(), held: false, opts: null as StartOptions | null, resume: null as { id: string; token: string } | null,
     serverStt: false, turn: 0, accepting: false, started: false, quietAt: -1e9, holdMs: 0, voicedAt: 0, muted: false, speaker: true, ending: false, retries: 0, retryTimer: 0,
     saved: {} as { id?: string | null }, // where this call was kept, or null when nothing was said. Set when the server closes it
     later: [] as { text: string; lang: string }[], // sentences for the browser's voice, waiting for the last sound of a provider that failed
@@ -68,6 +68,8 @@ export function useVoiceSession() {
     r.later = []
     r.audio?.begin()
     r.voice.stop()
+    r.turns.reset() // the turn was taken although a noise goes on
+    r.held = false
     r.turns.newReply()
   }, [r])
 
@@ -88,13 +90,13 @@ export function useVoiceSession() {
   }, [r, send])
 
   /** Fall silent, drop the rest of the reply, and tell the server what was heard. Sound stops here first, without waiting for the network. */
-  const cutOff = useCallback((by: 'voice' | 'button') => {
+  const cutOff = useCallback(() => {
     const viaBrowser = r.voice.busy
     r.later = []
     const played_ms = r.audio?.stop() ?? 0, heard_text = r.voice.stop()
     r.accepting = false
     r.quietAt = performance.now()
-    send({ type: 'barge_in', turn: r.turn, by, ...(viaBrowser ? { heard_text } : { played_ms }), ...(by === 'voice' ? { detect_ms: r.holdMs } : {}) })
+    send({ type: 'barge_in', turn: r.turn, by: 'button', ...(viaBrowser ? { heard_text } : { played_ms }) })
     if (!r.muted) r.stt?.allow(true)
   }, [r, send])
 
@@ -107,25 +109,29 @@ export function useVoiceSession() {
   /** Every 32 ms of microphone audio passes through here. */
   const onFrame = useCallback((p: number, frame: Float32Array) => {
     if (LIVE.indexOf(r.call.phase) < 1) return
-    const agent = agentNow(), clear = r.echo.clear(rms(frame), r.audio?.outLevel() ?? 0, r.turns.state === 'held')
-    const event = r.turns.push(r.muted ? 0 : p, agent, clear || agent === 'busy')
+    const agent = agentNow(), mic = rms(frame), clear = r.echo.clear(mic, r.audio?.outLevel() ?? 0, r.turns.state === 'held')
+    r.near.push(mic, r.muted ? 0 : p, agent === 'silent' || agent === 'busy')
+    const over = agent !== 'silent', event = r.turns.push(r.muted || !r.near.near(over) ? 0 : p, agent, clear || agent === 'busy')
     const talking = r.turns.state === 'speaking'
-    if (talking && r.turns.silentMs === 0) r.voicedAt = performance.now()
+    if ((talking && r.turns.silentMs === 0) || (r.held && p >= 0.35)) r.voicedAt = performance.now()
     if (event === 'hold') {
       r.audio?.pause()
       r.echo.held()
       r.holdMs = r.turns.sinceOnset + 10 + (r.audio?.delay ?? 0) * 1000 // the fade, and what the speakers still had
-      diag('hold', { probability: p, detect_ms: r.holdMs })
+      r.held = true
+      send({ type: 'hold', turn: r.turn, detect_ms: r.holdMs, played_ms: r.audio?.playedMs ?? 0 })
+      diag('hold', { probability: p, detect_ms: r.holdMs, mic_db: 20 * Math.log10(mic + 1e-6) })
     } else if (event === 'release') {
+      r.held = false
       r.audio?.resume()
       if (agent === 'audible') r.echo.falseAlarm()
+      send({ type: 'carry_on', turn: r.turn })
       diag('resumed', { false_alarms: r.turns.falseHolds })
-    } else if (event === 'barge') { r.barged = agent === 'audible'; cutOff('voice') }
-    else if (event === 'start') send({ type: 'speech_start' })
+    } else if (event === 'start') send({ type: 'speech_start' })
     // After the state change, so the first words of an interruption are sent on together with it.
-    r.gate?.push(frame, p >= 0.2, talking || agent === 'silent', r.turns.sinceOnset)
+    r.gate?.push(frame, p >= 0.2, talking || r.held || (agent === 'silent' && r.near.worth), Math.max(r.turns.sinceOnset, 96))
     if (event === 'end') send({ type: 'speech_end', silence_ms: r.turns.silentMs })
-  }, [r, agentNow, diag, cutOff, send])
+  }, [r, agentNow, diag, send])
 
   const teardown = useCallback(async () => {
     clearTimeout(r.retryTimer)
@@ -193,9 +199,7 @@ export function useVoiceSession() {
           if (opts.channel === 'voice' && e.stt === 'browser') openBrowserStt()
           break
         case 'state':
-          if (e.state === 'generating' && r.call.phase === 'generating') reply(e.turn)
-          if (e.reason === 'no_words' && r.barged) r.echo.falseAlarm() // the interruption had no words in it, so it was a sound, not a person
-          if (e.state !== 'interrupted' && e.state !== 'processing') r.barged = false
+          if (e.state === 'generating' && r.call.phase === 'generating') { r.near.met = true; reply(e.turn) }
           break
         case 'stt_finalize': r.stt?.finalize(); break
         case 'speak':
@@ -210,6 +214,8 @@ export function useVoiceSession() {
           if (!r.voice.busy) r.audio?.finish() // the browser's voice reports its end itself
           break
         case 'interrupted':
+          if (r.held && e.reason === 'customer_spoke') { r.turns.confirm(); r.quietAt = performance.now(); if (!r.muted) r.stt?.allow(true) }
+          r.held = false
           if (e.turn >= r.turn) { r.accepting = false; r.later = []; r.audio?.stop(); r.voice.stop() }
           break
         case 'error':
@@ -249,7 +255,7 @@ export function useVoiceSession() {
     r.ws?.close()
     await teardown()
     if (r.run !== run) return // started twice in a row: only the last one counts
-    Object.assign(r, { opts, call: { phase: 'idle', seq: 0, session: '' }, resume: null, saved: {}, ending: false, retries: 0, muted: false, turns: new TurnDetector(), echo: new EchoGuard(), barged: false, voicedAt: 0, quietAt: -1e9, turn: 0, serverStt: false })
+    Object.assign(r, { opts, call: { phase: 'idle', seq: 0, session: '' }, resume: null, saved: {}, ending: false, retries: 0, muted: false, turns: new TurnDetector(), echo: new EchoGuard(), near: new NearVoice(), held: false, voicedAt: 0, quietAt: -1e9, turn: 0, serverStt: false })
     setMuted(false)
     setChannel(opts.channel)
     setLangState(opts.lang ?? 'en-IN')
@@ -287,13 +293,13 @@ export function useVoiceSession() {
   }, [r, teardown, connect, onFrame, started, ended, local])
 
   const busyNow = useCallback(() => !!r.audio?.audible || r.voice.busy || ['generating', 'speaking'].includes(r.call.phase), [r])
-  const stopSpeaking = useCallback(() => { if (busyNow()) cutOff('button') }, [busyNow, cutOff])
+  const stopSpeaking = useCallback(() => { if (busyNow()) cutOff() }, [busyNow, cutOff])
 
   const sendText = useCallback((text: string) => {
     const t = text.trim()
     if (!t) return
     r.voicedAt = 0
-    if (busyNow()) cutOff('button')
+    if (busyNow()) cutOff()
     send({ type: 'user_text', text: t })
   }, [r, busyNow, cutOff, send])
 

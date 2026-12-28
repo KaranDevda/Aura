@@ -81,16 +81,15 @@ flowchart LR
 
 The rule that matters most is in the workflow gate: the model can ask to cancel an order at any time, but the backend runs it only after the customer has been verified, the order has been found eligible, and the customer has given a clear yes. The model cannot use an order ID or digits that the customer did not say. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API is described in [docs/API.md](docs/API.md), and interactively at http://localhost:8000/docs.
 
-**Interrupting takes two steps.** The agent pauses about 100 ms after the customer begins to speak. If they keep talking, the reply is dropped and the model is told what was really heard. If it was only a cough, the agent carries on from the same word.
+**Interrupting takes two steps.** The agent pauses about 100 ms after the customer begins to speak. If it hears words that ask for the floor, the reply is dropped and the model is told what was really heard. After a cough, a television or a "haan, achha", the agent carries on from the same word.
 
 ### Measured so far
 
 | Measurement | Result |
 |---|---|
-| Customer interrupts, agent falls silent | **103 ms** median, 150 ms p95 |
-| Interruptions understood and answered once | **22 of 22** |
+| Customer interrupts, agent falls silent | **110 to 140 ms** (3 timed on the current version) |
 | End of speech to audible reply, **without any model** | **1.0 s** median, 1.4 s p95 |
-| Moss time to first token | **Not measured yet**, needs a project key |
+| Moss time to first token, 30 prompts | **157 ms** median, 244 ms p95 |
 
 Taken on one Apple M4 laptop with generated voices as the microphone. Method and full table: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
@@ -99,9 +98,10 @@ Taken on one Apple M4 laptop with generated voices as the microphone. Method and
 | Part | State |
 |---|---|
 | Studio, workflow engine, order tools, support queue, knowledge search, conversations, analytics | Working and tested |
-| Voice loop: microphone, turn taking, interruption, playback, recording with consent | Tested end to end in Chrome with real speech recognition and recorded or generated voices as the microphone. **Not yet tried with a person in a room** |
-| Moss Inference | Client tested against a simulated server. The real endpoint has been reached and correctly rejects bad keys. **No successful live inference yet: it needs a project key** |
-| Sarvam, Deepgram, Cartesia, ElevenLabs | Built from their documentation. Each connection check rejects a bad key at the real service. **Not yet run with valid keys** |
+| Voice loop: microphone, turn taking, interruption, playback, recording with consent | Tested end to end in Chrome with recorded and generated voices, also with a second voice in the background. **In the first call by a real person, extra sound at the microphone cut replies short. The rule was changed since, and waits for the next real call** |
+| Moss Inference | Working. A full order call in Hinglish and English: lookup, identity check, confirmation and cancellation. A Hindi call: lookup, identity check and refund status |
+| Sarvam speech to text and voice | Working, used in those calls |
+| Deepgram, Cartesia, ElevenLabs | Built from their documentation. Each connection check rejects a bad key at the real service. **Not yet run with valid keys** |
 | Phone calls, live call transfer, Shopify, Google Calendar, CRM, webhooks | Not built, and shown that way in the app |
 
 Without Moss keys Live Voice says **Moss is not connected** and does not start a normal call. You can choose the **offline demo** instead: fixed rules write the replies, it is labelled "Offline demo, not AI" for the whole call, and its timings are never counted as Moss timings.
@@ -210,7 +210,7 @@ The model sits between two other streaming services, so on every turn the custom
 <summary><b>Measure Moss latency with your key</b></summary>
 <br>
 
-No Moss latency is published here, because none has been measured yet. See [docs/BENCHMARK.md](docs/BENCHMARK.md) for the method. To measure it with your key:
+The results are in [docs/BENCHMARK.md](docs/BENCHMARK.md). To measure with your own key:
 
 ```bash
 cd backend
@@ -239,8 +239,8 @@ More detail: [architecture](docs/ARCHITECTURE.md), [API](docs/API.md) (interacti
 ## Tests
 
 ```bash
-cd backend && .venv/bin/pytest          # 175 tests
-cd frontend && npm test                 # 16 tests
+cd backend && .venv/bin/pytest          # 197 tests
+cd frontend && npm test                 # 19 tests
 cd frontend && npm run build            # type check and production build
 ```
 
@@ -262,7 +262,8 @@ One process serves the API, the voice socket and the built frontend. It needs HT
 
 ## Known limitations
 
-- Live Moss inference and paid speech providers have not been run with real keys. Expect to choose voices when you first add them.
+- Deepgram, Cartesia and ElevenLabs have not been run with real keys.
+- A television that is on before the customer first speaks can add a few words to their first sentence. After that, the loudest voice counts as the customer's.
 - Browser speech recognition listens for one language at a time: "English and Hinglish" or "Hindi", which can be changed during the call. It writes Hinglish in Latin letters and makes more mistakes than a provider built for mixed speech. Sarvam or Deepgram detect the language themselves.
 - Another person talking near the microphone counts as the customer. AURA does not recognize who is speaking.
 - The basic macOS voices are understandable, not natural. Hindi and English are read by two different voices. For a natural voice add a Sarvam, ElevenLabs or Cartesia key.

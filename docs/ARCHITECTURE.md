@@ -77,7 +77,9 @@ Bookings follow the same staging and confirmation, with a unique index and an id
 
 ## Interruption
 
-Interrupting takes two steps. After two frames of likely speech the agent is **paused**, about 100 ms after the customer began. The detector then listens in that silence. A customer keeps talking, so the reply is dropped. A cough, a knock or echo does not, so the agent carries on from the same word.
+Interrupting takes two steps. A voice-like sound over the agent only **pauses** it, about 100 ms after it began (`hold`). The recognizer then listens, and the server stops the reply when it hears **words that ask for the floor**: "ruko", "wait", or any two words that are more than "haan, achha". If a yes-or-no question is open, a plain "haan" counts too. Without such words the agent carries on from the same word (`carry_on`), after two seconds at the latest.
+
+A television or another person does not take part: `NearVoice` treats the loudest voice at the microphone as the customer's and ignores voices about 17 dB quieter. In a noisy room the voice detector may never hear silence, so a turn also ends when no new words have arrived for a while.
 
 Three things keep the agent from interrupting itself:
 

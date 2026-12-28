@@ -185,6 +185,8 @@ class Orchestrator:
                 event = self._run_tool(call)  # no await between the action and its history entry
                 results.append((call.name, event["result"]))
                 yield event
+                if self.engine.name == "moss" and (held := self.runtime.prepare()):
+                    yield self._tool_event(*held, 0.0, "orchestrator", blocked=True)
                 if check := self.runtime.read_back():
                     result, ms = tools.execute(*check, self.id)
                     self.runtime.on_tool_result(*check, result)
@@ -192,6 +194,7 @@ class Orchestrator:
                     yield self._tool_event(check[0], check[1], result, ms, "orchestrator")
                 yield {"type": "position", **self.position()}
         if self.text.strip():
+            self.runtime.agent_said(self.text)
             self._message("agent", self.text.strip())
 
     def _is_question(self, text: str) -> bool:
@@ -247,6 +250,7 @@ class Orchestrator:
         if not self.text.strip():
             return
         heard = heard.strip()
+        self.runtime.agent_said(heard)
         if finished:
             with SessionLocal() as db:
                 m = db.scalar(select(Message).where(Message.conversation_id == self.id, Message.role == "agent").order_by(Message.seq.desc()).limit(1))

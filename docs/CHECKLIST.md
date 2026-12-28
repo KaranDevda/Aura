@@ -8,8 +8,9 @@
 - [x] Workflow engine, validation and test runs, with 16 kinds of step
 - [x] Turn taking, interruption, echo protection, playback, reconnecting, and recording with consent: tested in Chrome with real speech recognition and recorded or generated voices as the microphone
 - [x] English, Hindi and Hinglish understanding in the workflow layer
-- [~] Moss streaming, tool calls, retries, cancellation and usage: tested with a simulated server, need a key
-- [~] Sarvam, Deepgram, Cartesia and ElevenLabs adapters: need keys
+- [x] Moss streaming, tool calls, cancellation and usage: run with a real key. Retries only against a simulated server
+- [x] Sarvam speech to text and voice: run with a real key
+- [~] Deepgram, Cartesia and ElevenLabs adapters: need keys
 - [~] Live conversation with a real person, microphone and loudspeakers in one room
 
 ## Studio

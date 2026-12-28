@@ -108,6 +108,9 @@ export class AudioEngine {
     return rms(this.wave)
   }
 
+  /** How much of this reply has been heard. Exact while paused. */
+  get playedMs() { return this.heard * 1000 }
+
   /** Something is playing, or would be if it were not paused. */
   get audible() { return this.queue.length > 0 }
 

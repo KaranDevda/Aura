@@ -6,9 +6,15 @@ Moss caches the longest unchanged prefix, so content is ordered from most to lea
 """
 import json
 
-from .workflow import Runtime
+from .workflow import CONFIRMED_ACTIONS, Runtime
 
 LANGUAGES = {"en": "English", "hi": "Hindi", "hinglish": "Hinglish (Hindi and English mixed, written in Latin script)"}
+
+REPLY_IN = {
+    "en": "English, the language the customer just used.",
+    "hi": "Hindi, in Devanagari, the language the customer just used. Example: “जी, ऑर्डर के फ़ोन नंबर के आखिरी चार अंक बता दीजिए।”",
+    "hinglish": "Hinglish in Latin letters, the way the customer just spoke. Not in English. Example: “Ji, order ke phone number ke last four digits bata dijiye.”",
+}
 
 BASE_RULES = """# How you speak
 You are on a live voice call. Everything you write is read aloud.
@@ -30,7 +36,7 @@ You are on a live voice call. Everything you write is read aloud.
 # Orders
 - Ask for the order ID, then call lookup_order. Never guess an ID, a status, a date, an amount or a reference.
 - Before cancellations, returns or refunds, verify the customer: ask for the last four digits of the phone number on the order and pass them to lookup_order.
-- To cancel: call get_cancellation_eligibility, explain the result and any refund, then call cancel_order. It returns confirmation_required the first time. Ask for a clear yes, then call it again.
+- To cancel: call get_cancellation_eligibility. If the order is eligible, say so with the refund and ask for a clear yes. After the yes, call cancel_order.
 - Say an order is cancelled only when cancel_order returns ok true, and give the cancel_reference it returned.
 - If you cannot solve it, create a support ticket or hand off to a person.
 
@@ -86,7 +92,6 @@ def state_note(rt: Runtime, knowledge: list[dict] | None = None) -> dict:
         said.insert(0, n.config.instructions)
     if steps := [x for x in [*said, node.config.instructions] if x]:
         lines.append(f"Step instructions: {' Then: '.join(steps)}")
-    lines.append(f"Customer language: {LANGUAGES[s.language]}.")
     if known:
         lines.append(f"Known details: {json.dumps(known, ensure_ascii=False)}")
     if rt.order_id:
@@ -99,10 +104,15 @@ def state_note(rt: Runtime, knowledge: list[dict] | None = None) -> dict:
         lines.append(f"Open times for this service and date: {', '.join(rt.offered_times()) or 'not checked yet'}.")
     if s.staged:
         lines.append(f"The customer has said yes. Call {s.staged['action']} again now with the same arguments." if s.staged["confirmed"]
-                     else f"{s.staged['action']} is prepared but NOT saved. It is waiting for a clear yes.")
+                     else f"{s.staged['action']} is prepared but NOT saved. Say what will happen and ask for a clear yes in one short question. Do not call it before the customer answers.")
+    elif node.type == "confirmation" and node.config.phase == "ask":
+        lines.append("Call the action's tool now, before asking. It changes nothing yet and returns the details to read back.")
+    if finished := sorted(s.done & CONFIRMED_ACTIONS):
+        lines.append(f"{', '.join(finished)} is done. Do not call it again. Tell the customer the result now.")
     if knowledge is not None:
         if knowledge:
             lines.append("<knowledge>\n" + "\n".join(f"[{k['title']}] {k['text']}" for k in knowledge) + "\n</knowledge>\nAnswer from this if it covers the question.")
         else:
             lines.append("The knowledge base has nothing on this question. Do not guess.")
+    lines.append(f"Reply in {REPLY_IN[s.language]}")  # last, so it outweighs English instructions and tool results
     return {"role": "developer", "content": "\n".join(lines)}

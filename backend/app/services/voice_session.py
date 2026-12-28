@@ -8,7 +8,9 @@ Client -> server
   start             {agent_id, workflow_id?, channel, consent, demo?, browser_stt?, resume?: {id, token}, access_token?}
   speech_start                             the voice detector heard the customer begin
   speech_end        {silence_ms}           ... and stop. The turn is not over yet: a pause may follow
-  barge_in          {turn, played_ms? | heard_text?, detect_ms?, by: "voice" | "button"}
+  hold              {turn, played_ms, detect_ms}   a voice-like sound over the agent: playback is paused, is somebody speaking?
+  carry_on          {turn}                 nobody did, playback goes on
+  barge_in          {turn, played_ms? | heard_text?}   the Stop button, or typing over the agent
   stt               {kind: "partial" | "final", text}   the browser's recognizer, when it is the one in use
   user_text         {text}                 typed
   playback          {turn, event: "started" | "ended", audible_ms?}
@@ -37,6 +39,7 @@ from ..config import get_settings
 from ..providers.base import STT_RATE, TTS_RATE, SpeechError
 from ..providers.stt import BrowserStt, create_stt
 from ..providers.tts import SentenceChunker, create_tts
+from . import nlu
 from .call_state import CallState
 from .events import EngineError
 from .orchestrator import Orchestrator
@@ -46,6 +49,7 @@ from .turn_taking import TurnTaker, TurnTiming
 log = logging.getLogger("aura.voice")
 SESSIONS: dict[str, "VoiceSession"] = {}
 RESUME_GRACE_S = 45
+LATE_WORDS_S = 1.5  # a recognizer may report a short “ruko” after the agent has already carried on
 SHOW_INTERRUPTED_S = 0.9  # after the Stop button nobody is talking, so the state returns to listening by itself
 _background: set[asyncio.Task] = set()
 
@@ -144,6 +148,7 @@ class VoiceSession:
         self.settle: asyncio.TimerHandle | None = None
         self.playing_turn: int | None = None  # audio for this turn is (or will be) playing on the client
         self.generated = False
+        self.held: dict | None = None  # {"turn", "played", "detect", "released"}: the agent is paused, waiting for words
         self.spoken: list[str] = []
         self.audio_ms = 0.0
         self.recent: deque[float] = deque()
@@ -196,8 +201,8 @@ class VoiceSession:
                 failures = 0
                 if ev.kind == "error":
                     await self.send("error", code="stt_error", message=ev.text, recoverable=True)
-                elif self.state.is_("speaking", "generating", "connecting"):
-                    # The microphone is silent for the recognizer until the customer takes the floor, so this is a leftover, not a turn.
+                elif self.state.is_("speaking", "generating", "connecting") and not await self._words_over_agent(ev):
+                    # Spoken over the agent, but not to stop it, or a leftover from before.
                     log.info("ignored transcript session=%s state=%s kind=%s chars=%d", self.orch.id, self.state.state, ev.kind, len(ev.text))
                 elif ev.kind == "partial":
                     self.turns.on_partial(ev.text)
@@ -249,6 +254,7 @@ class VoiceSession:
                 return await self.move("listening", "rate_limited")
             self.recent.append(now)
             self.turns.reset()
+            self.held = None
             await self._interrupt("new_message")
             turn = self.orch.turn + 1
             timing = {}
@@ -287,7 +293,7 @@ class VoiceSession:
             self.playing_turn = None
             return await self.move("listening", "reply_done", turn)
         # If the client never reports the end (a sleeping tab, a broken voice), the call must not stay stuck.
-        limit = self.audio_ms / 1000 + 4 if self.audio_ms else len(" ".join(self.spoken)) * 0.13 + 8
+        limit = self.audio_ms / 1000 + 10 if self.audio_ms else len(" ".join(self.spoken)) * 0.13 + 12
         self._later(limit, lambda: self.playing_turn == turn, "playback_not_reported", turn)
 
     def _later(self, seconds: float, still, reason: str, turn: int):
@@ -386,27 +392,41 @@ class VoiceSession:
         self.orch.flush_events()
         log.info("interrupted session=%s turn=%s reason=%s generating=%s played_ms=%s detect_ms=%s cancel_ms=%.0f", self.orch.id, turn, reason, running,
                  played_ms and round(played_ms), detect_ms and round(detect_ms), (time.monotonic() - began) * 1000)
-        await self.send("interrupted", turn=turn, heard=heard, barge_in_ms=detect_ms)
+        await self.send("interrupted", turn=turn, heard=heard, barge_in_ms=detect_ms, reason=reason)
         await self.move("interrupted", reason, turn)
         return True
 
+    async def _words_over_agent(self, ev) -> bool:
+        """The agent is paused because of a sound. Words that ask for the floor stop it; anything else lets it carry on."""
+        h = self.held
+        if not h or (h["released"] and time.monotonic() - h["released"] > LATE_WORDS_S):
+            self.held = None
+            return False
+        if not nlu.takes_the_floor(ev.text, ev.kind == "final", bool(self.orch.runtime.s.staged)):
+            return False
+        async with self.floor:
+            self.held = None
+            played = h["played"] + ((time.monotonic() - h["released"]) * 1000 if h["released"] else 0)
+            if not await self._interrupt("customer_spoke", played, None, h["detect"]):
+                return False
+            self.turns.reset()
+            if not h["released"]:
+                self.turns.speech_start()  # the voice detector will report the end
+        return True
+
+    async def _hold(self, m: dict):
+        turn = self.playing_turn if self.playing_turn is not None else self.orch.turn
+        if int(m.get("turn", turn)) >= turn and (self.playing_turn is not None or (self.turn_task and not self.turn_task.done())):
+            self.held = {"turn": turn, "played": float(m.get("played_ms") or 0), "detect": min(float(m.get("detect_ms") or 0), 10000.0) or None, "released": 0.0}
+
     async def _barge_in(self, m: dict):
-        spoken = m.get("by") != "button"
         turn, now = m.get("turn"), self.playing_turn if self.playing_turn is not None else self.orch.turn
         async with self.floor:
             if turn is not None and int(turn) < now:
-                log.info("stale barge_in session=%s for=%s current=%s", self.orch.id, turn, now)  # that reply is already gone
-                stopped = False
-            else:
-                played, detect = m.get("played_ms"), m.get("detect_ms")
-                stopped = await self._interrupt("customer_spoke" if spoken else "stop_button", float(played) if played is not None else None, m.get("heard_text"),
-                                                min(float(detect), 10000.0) if detect else None)
-            if spoken:
-                self.turns.reset()
-                self.turns.speech_start()
-                if not stopped:
-                    await self.move("speech_detected", "customer_spoke")
-            elif stopped:
+                return log.info("stale barge_in session=%s for=%s current=%s", self.orch.id, turn, now)  # that reply is already gone
+            self.held = None
+            played = m.get("played_ms")
+            if await self._interrupt("stop_button", float(played) if played is not None else None, m.get("heard_text")):
                 self._later(SHOW_INTERRUPTED_S, lambda: self.state == "interrupted", "ready_again", now)
 
     async def _greet(self):
@@ -474,15 +494,18 @@ class VoiceSession:
                 if isinstance(self.stt, BrowserStt):
                     self.stt.push(m.get("kind"), str(m.get("text", ""))[:1000])
             elif kind == "speech_start":
-                if self.state.is_("generating", "speaking"):
-                    await self._barge_in({})  # they kept talking while their last words were being sent
-                else:
+                if not self.state.is_("generating", "speaking"):  # then the client is about to pause the agent and send “hold”
                     self.turns.speech_start()
                     await self.move("speech_detected", "voice_detected")
             elif kind == "speech_end":
                 self.turns.speech_end(min(max(float(m.get("silence_ms", 0)), 0), 5000))
                 if self.state.is_("speech_detected", "interrupted"):
                     await self.move("processing", "silence")
+            elif kind == "hold":
+                await self._hold(m)
+            elif kind == "carry_on":
+                if self.held:
+                    self.held["released"] = time.monotonic()
             elif kind == "barge_in":
                 await self._barge_in(m)
             elif kind == "user_text":

@@ -1,16 +1,16 @@
 /**
  * Turns speech probabilities into decisions: the customer started, stopped, or is talking over the agent.
  *
- * Talking over the agent is decided in two steps. First the agent is paused, within about a tenth of a second. Then the
- * detector listens in that silence: a customer keeps talking, while a cough, a knock or leftover echo of the agent does
- * not. If nobody is there, the agent carries on from the same word.
+ * Talking over the agent takes two steps. A voice-like sound only pauses the agent, within about a tenth of a second. While
+ * it is paused the recognizer listens, and the server stops the reply when it hears words. A cough, a television in the next
+ * room or a "hmm" has no words that matter, so the agent carries on from the same word.
  */
 export type Agent =
   | 'silent'
   | 'busy' // working on a reply, nothing audible yet
   | 'audible' // heard through this page, so echo cancellation knows the sound
   | 'uncancelled' // heard, but echo cancellation cannot remove it: voices cannot be told apart
-export type DetectorEvent = 'start' | 'end' | 'hold' | 'release' | 'barge' | null
+export type DetectorEvent = 'start' | 'end' | 'hold' | 'release' | null
 
 export interface DetectorConfig {
   frameMs: number
@@ -18,10 +18,12 @@ export interface DetectorConfig {
   stop: number; endMs: number // ... and as silence again
   overStart: number; holdMs: number // over the agent: needs more certainty before pausing it
   tailMs: number // the agent's last sound may still be in the room this long after the pause
-  confirmMs: number; releaseMs: number // speech, or silence, after that
+  releaseMs: number // the agent carries on after this much silence without words...
+  shortMs: number // ... or sooner when the sound was only this long: a cough or a knock
+  maxHoldMs: number // ... and at the latest after this, whatever the noise
 }
 export const DEFAULTS: DetectorConfig = {
-  frameMs: 32, start: 0.5, startMs: 96, stop: 0.35, endMs: 256, overStart: 0.7, holdMs: 64, tailMs: 160, confirmMs: 64, releaseMs: 256,
+  frameMs: 32, start: 0.5, startMs: 96, stop: 0.35, endMs: 256, overStart: 0.75, holdMs: 96, tailMs: 160, releaseMs: 800, shortMs: 192, maxHoldMs: 1900,
 }
 
 export class TurnDetector {
@@ -33,7 +35,7 @@ export class TurnDetector {
   private voiced = 0
   private gap = 0
   private heldMs = 0
-  private confirmed = 0
+  private heard = 0
   private tail = 0
   private c: DetectorConfig
   constructor(config: Partial<DetectorConfig> = {}) { this.c = { ...DEFAULTS, ...config } }
@@ -42,6 +44,9 @@ export class TurnDetector {
   newReply() { this.falseHolds = 0 }
 
   reset() { this.state = 'quiet'; this.voiced = this.gap = this.sinceOnset = this.silentMs = 0 }
+
+  /** The server heard words: the customer has the floor. */
+  confirm() { this.state = 'speaking'; this.silentMs = this.gap }
 
   /** `clear`: louder than the agent's own echo would be, see EchoGuard. */
   push(probability: number, agent: Agent, clear = true): DetectorEvent {
@@ -58,9 +63,8 @@ export class TurnDetector {
       this.sinceOnset += frameMs
       this.heldMs += frameMs
       if (this.heldMs <= this.tail) return null
-      if (probability >= c.start && clear) { this.confirmed += frameMs; this.gap = 0 } else this.gap += frameMs
-      if (this.confirmed >= c.confirmMs) { this.state = 'speaking'; this.silentMs = 0; return 'barge' }
-      if (this.gap < c.releaseMs) return null
+      if (probability >= c.start && clear) { this.heard += frameMs; this.gap = 0 } else this.gap += frameMs
+      if (this.heldMs < c.maxHoldMs && this.gap < (this.heard < c.shortMs ? c.releaseMs / 2 : c.releaseMs)) return null
       this.falseHolds++
       this.reset()
       return 'release'
@@ -77,7 +81,7 @@ export class TurnDetector {
     this.voiced = this.gap = 0
     if (!over) { this.state = 'speaking'; this.silentMs = 0; return 'start' }
     this.state = 'held'
-    this.heldMs = this.confirmed = 0
+    this.heldMs = this.heard = 0
     this.tail = agent === 'audible' ? c.tailMs : 0
     return 'hold'
   }
@@ -117,4 +121,33 @@ export class EchoGuard {
 
   /** That was not a person. */
   falseAlarm() { this.gain = Math.max(this.gain, this.ratio) }
+}
+
+/**
+ * Tells the customer from other voices in the room. The customer is whoever is loudest at the microphone, known from their first
+ * words on. A television or someone across the room is much quieter: it must not pause the agent, keep a turn open, or be
+ * written down as the customer's words.
+ */
+export class NearVoice {
+  /** The customer has said something, so `level` is theirs and not a television's. */
+  met = false
+  private level = 0
+  private recent = new Array<number>(5).fill(0)
+  private lately = 0
+
+  /** Every frame: loudness (RMS), the probability that it is speech, and whether only the room can be heard now, not the agent. */
+  push(mic: number, probability: number, agentQuiet: boolean) {
+    this.recent.push(mic); this.recent.shift()
+    if (agentQuiet && probability >= 0.6) this.level = Math.max(this.level, this.recent.reduce((a, b) => a + b) / 5)
+    this.level *= 0.9997 // -5 dB a minute, so someone who moves away from the microphone is found again
+    this.lately = this.above(0.09) ? 16 : Math.max(0, this.lately - 1)
+  }
+
+  private above(share: number, floor = 0) { return Math.max(...this.recent.slice(-3)) >= Math.max(floor, this.level * share) }
+
+  /** As loud as the customer, give or take: at most 17 dB below, or 14 dB while the agent talks. Until they have spoken, only a clearly close voice stops the greeting. */
+  near(overAgent = false) { return overAgent ? this.above(0.2, this.met ? 0.006 : 0.016) : this.above(0.14) }
+
+  /** Worth sending to the recognizer. Stays true for half a second, over soft endings and the gaps between words. */
+  get worth() { return this.lately > 0 }
 }

@@ -26,6 +26,7 @@ class TurnTiming:
     incomplete_ms: int = 1400  # ... that sounds unfinished
     give_up_ms: int = 1000  # extra wait for a recognizer that has not answered
     late_final_s: float = 3.0
+    noise_ms: int = 900  # in a noisy room the voice detector may never hear silence. Then the words decide: no new ones for this much longer
 
 
 # Words that need something after them.
@@ -48,6 +49,10 @@ def completeness(text: str) -> str:
     if end.endswith(("?", "।")):
         return "finished"
     if words[-1] in _TRAILING or (len(words) <= 3 and words[0] in _OPENING and not end.endswith(".")):  # “mera order…”
+        return "unfinished"
+    if len(words) <= 14 and (nlu.parse_order_number(text, bare=True) or nlu.parse_last4(text, bare=True)):  # “O R D one zero zero four”
+        return "finished"
+    if words[-1] in nlu.DIGIT_WORDS:
         return "unfinished"
     digits = re.sub(r"\D", "", re.split(r"[a-zA-Z\u0900-\u097F]", text.strip())[-1])
     if digits:
@@ -75,7 +80,7 @@ class TurnTaker:
         if self.timer:
             self.timer.cancel()
             self.timer = None
-        self.speaking, self.ended_at, self.final_at = False, None, None
+        self.speaking, self.ended_at, self.final_at, self.words_at = False, None, None, None
         self.settled: list[str] = []
         self.partial, self.asked, self.pauses = "", False, 0
         self.unsettled = False  # something was said that the recognizer has not finished with
@@ -99,6 +104,8 @@ class TurnTaker:
         self._kick()
 
     def on_partial(self, text: str):
+        if text.strip() != self.partial:
+            self.words_at = time.monotonic()
         self.partial, self.unsettled = text.strip(), True
         self._words_arrived()
         self._kick()
@@ -119,6 +126,7 @@ class TurnTaker:
         if self.asked or not self.speaking:
             self.unsettled = False
         if text:
+            self.words_at = now
             self.settled.append(text)
             self._words_arrived()
         self._kick()
@@ -127,10 +135,11 @@ class TurnTaker:
         if self.timer:
             self.timer.cancel()
             self.timer = None
-        if self.speaking or self.ended_at is None:
+        text, noise = self.text, self.speaking and self.words_at
+        since = self.words_at if noise else None if self.speaking else self.ended_at
+        if since is None or (noise and not text):
             return
-        quiet = (time.monotonic() - self.ended_at) * 1000
-        text = self.text
+        quiet = (time.monotonic() - since) * 1000 - (self.t.noise_ms if noise else 0)
         sounds = completeness(text) if text else "finished"
         hold = {"finished": self.t.complete_ms, "unsure": self.t.unsure_ms, "unfinished": self.t.incomplete_ms}[sounds]
         ask_at = self.t.finalize_ms if sounds == "finished" else max(self.t.finalize_ms, hold - self.t.settle_ms)
@@ -139,7 +148,7 @@ class TurnTaker:
             if self.unsettled:
                 self.finalize()
         if quiet >= hold + (self.t.give_up_ms if self.unsettled else 0):
-            info = {"ended_at": self.ended_at, "final_at": self.final_at, "pauses": self.pauses, "from_partial": bool(self.partial)}
+            info = {"ended_at": since, "final_at": self.final_at, "pauses": self.pauses, "from_partial": bool(self.partial)}
             self.reset()
             if not text:
                 return self.on_nothing()
