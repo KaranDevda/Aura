@@ -114,15 +114,15 @@ export default function Voice() {
   const suggestion = TRY[current.kind].find((t) => !said.has(t))
 
   return (
-    <div className="relative isolate overflow-hidden xl:h-[calc(100dvh-64px)]">
+    <div className="relative isolate overflow-hidden wide:h-[calc(100dvh-64px)]">
       <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(60%_58%_at_50%_42%,#ebe7ff_0%,#f3f1fd_38%,#faf9f600_78%)]" />
-      <div className="mx-auto grid h-full max-w-[1680px] gap-4 p-3 sm:p-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[290px_minmax(0,1fr)_360px]">
+      <div className="mx-auto grid h-full max-w-[1680px] gap-4 p-3 sm:p-5 lg:grid-cols-[minmax(0,1fr)_360px] wide:grid-cols-[290px_minmax(0,1fr)_360px]">
 
-        <aside aria-label="Call details" className="order-3 grid min-h-0 content-start gap-4 sm:grid-cols-2 lg:col-span-2 xl:order-1 xl:col-span-1 xl:flex xl:flex-col">
-          <section className={cx(card, 'min-h-[220px] xl:flex-1')}>
+        <aside aria-label="Call details" className="order-3 grid min-h-0 content-start gap-4 sm:grid-cols-2 lg:col-span-2 wide:order-1 wide:col-span-1 wide:flex wide:flex-col">
+          <section className={cx(card, 'min-h-[220px] wide:flex-1')}>
             <div className="flex items-center justify-between gap-2 px-5 pb-2 pt-4"><h2 className="text-[15px] font-semibold">Activity</h2>
               <Segmented tabs small label="Activity" value={tab} onChange={setTab} options={[['actions', `Actions${tools.length ? ` ${tools.length}` : ''}`], ['moss', 'Moss']]} /></div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-1 max-xl:max-h-[360px]">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-1 max-wide:max-h-[360px]">
               {tab === 'actions' ? (tools.length ? <div className="space-y-2">{tools.map((t, i) => <motion.div key={i} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><ToolLine name={t.name} status={t.status} result={t.result} duration={t.duration_ms} by={t.requested_by} /></motion.div>)}</div>
                 : <Empty compact icon={Wrench} title="No actions yet">Lookups and changes appear here.</Empty>)
                 : s.calls.length ? <ul className="space-y-3 px-1 text-[12.5px]">{[...s.calls].reverse().map((c) => (
@@ -156,7 +156,7 @@ export default function Voice() {
           </section>
         </aside>
 
-        <section aria-label="Call" className="order-1 flex min-h-0 flex-col max-xl:min-h-[calc(100dvh-104px)] xl:order-2">
+        <section aria-label="Call" className="order-1 flex min-h-0 flex-col max-wide:min-h-[calc(100dvh-104px)] wide:order-2">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-1">
             <div className="flex min-w-0 items-center gap-3">
               <AgentAvatar agent={agent} />
@@ -178,8 +178,8 @@ export default function Voice() {
           </div>
 
           <div className="relative flex min-h-[320px] flex-1 flex-col items-center justify-center">
-            <Orb phase={s.phase} energy={v.energy} className="aspect-square h-[300px] max-w-full sm:h-[400px] xl:h-[min(56vh,560px)]" />
-            <div className="-mt-6 px-4 text-center xl:-mt-12">
+            <Orb phase={s.phase} energy={v.energy} className="aspect-square h-[300px] max-w-full sm:h-[400px] wide:h-[min(56vh,560px)]" />
+            <div className="-mt-6 px-4 text-center wide:-mt-12">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.p key={label} aria-live="polite" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.12 }}
                   className="text-[28px] font-semibold leading-tight tracking-[-0.03em]" style={{ color: p.color }}>{label}</motion.p>
@@ -192,7 +192,7 @@ export default function Voice() {
           {s.notice && <div className="mx-auto mb-3 w-full max-w-xl"><Notice tone={s.phase === 'failed' || mossDown ? 'red' : 'amber'}
             action={s.notice.retryText && live ? <Button small onClick={() => v.sendText(s.notice!.retryText!)}><RotateCcw size={13} />Retry</Button> : undefined}>{mossDown && <strong className="font-semibold">Moss disconnected. </strong>}{s.notice.message}</Notice></div>}
 
-          <div className="sticky bottom-3 z-10 mx-auto w-full max-w-[640px] rounded-[26px] border border-white bg-white/90 p-3 shadow-float backdrop-blur-xl xl:static">
+          <div className="sticky bottom-3 z-10 mx-auto w-full max-w-[640px] rounded-[26px] border border-white bg-white/90 p-3 shadow-float backdrop-blur-xl wide:static">
             {!agent.active && idle ? <Notice action={<Link to="/agents" className={buttonClass('secondary', true)}>Open Agents</Link>}>{agent.name} is inactive. Activate it to take calls.</Notice> : idle ? (
               <div className="p-1">
                 {!mossUp ? <div className="px-2 pt-1">
@@ -245,7 +245,7 @@ export default function Voice() {
           </div>
         </section>
 
-        <section aria-label="Conversation" className={cx(card, 'order-2 h-[480px] lg:h-auto lg:max-h-[calc(100dvh-104px)] xl:order-3 xl:max-h-none')}>
+        <section aria-label="Conversation" className={cx(card, 'order-2 h-[480px] lg:h-auto lg:max-h-[calc(100dvh-104px)] wide:order-3 wide:max-h-none')}>
           <h2 className="px-5 pb-1 pt-4 text-[15px] font-semibold">Transcript</h2>
           <div className="min-h-0 flex-1"><LiveTranscript items={s.items} partial={s.partial} runningTool={s.runningTool} agent={agent.name} empty={`The conversation appears here as it happens. Interrupt ${agent.name} at any time.`} /></div>
           {suggestion && s.phase !== 'completed' && (

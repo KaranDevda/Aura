@@ -4,6 +4,7 @@
 
 /* Design tokens. Every colour, radius and shadow in the interface comes from here. */
 @theme {
+  --breakpoint-wide: 87.5rem; /* 1400px: below this the live call has no room for three columns */
   --font-sans: 'Geist Variable', system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
 

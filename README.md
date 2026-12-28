@@ -1,12 +1,98 @@
-# AURA Voice Studio
+<p align="center">
+  <img src="docs/media/banner.webp" width="100%" alt="AURA Voice Studio. Every conversation, intelligently handled. The live call screen is shown on the right.">
+</p>
 
-**Every conversation, intelligently handled.**
+<p align="center">
+  <img src="https://img.shields.io/badge/React_19-TypeScript-7167e8?style=flat-square&logo=react&logoColor=white" alt="React 19 and TypeScript">
+  <img src="https://img.shields.io/badge/FastAPI-Python_3.13-1b7053?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI and Python 3.13">
+  <img src="https://img.shields.io/badge/Model-moss%2Ffastlane--1-5449c9?style=flat-square" alt="Model: moss/fastlane-1">
+  <img src="https://img.shields.io/badge/Speaks-English_%C2%B7_Hindi_%C2%B7_Hinglish-2b5a99?style=flat-square" alt="Speaks English, Hindi and Hinglish">
+</p>
 
-AURA lets a business build, test, run and measure a voice agent that solves the customer's problem instead of only talking about it. The flagship agent, **AURA Care**, supports a fictional online store, Nivara Commerce: it tracks orders, checks who is calling, cancels eligible orders, reports returns and refunds, answers from a knowledge base, and opens tickets for people. It understands English, Hindi and Hinglish, and it stops talking when the customer interrupts.
+<p align="center">
+  <a href="#see-it-work"><b>See it work</b></a> &nbsp;·&nbsp;
+  <a href="#inside-the-studio"><b>Studio</b></a> &nbsp;·&nbsp;
+  <a href="#how-it-works"><b>How it works</b></a> &nbsp;·&nbsp;
+  <a href="#status"><b>Status</b></a> &nbsp;·&nbsp;
+  <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="docs/ARCHITECTURE.md"><b>Architecture</b></a>
+</p>
 
-Built for the Voice AI track of the Moss Inference Hackathon 2027. The reasoning engine is `moss/fastlane-1`, called through the Moss Responses API with streaming and tool calls.
+**AURA lets a business build, test, run and measure a voice agent that solves the customer's problem instead of only talking about it.** The flagship agent, AURA Care, supports a fictional online store: it tracks orders, checks who is calling, cancels eligible orders, reports refunds, answers from a knowledge base, and opens tickets for people.
 
-**The problem.** "Where is my order?" and "please cancel it" fill support lines. Customers in India ask in a mix of Hindi and English, and most voice bots answer slowly, talk over people, or claim to have done things they did not do. AURA streams every stage, treats an interruption as new information, and lets only the backend change an order.
+"Where is my order?" and "please cancel it" fill support lines. Customers in India ask in a mix of Hindi and English, and most voice bots answer slowly, talk over people, or claim to have done things they did not do. AURA streams every stage, stops when the customer speaks, and lets only the backend change an order.
+
+Built for the Voice AI track of the Moss Inference Hackathon 2027.
+
+## See it work
+
+<p align="center">
+  <img src="docs/media/demo.webp" width="860" alt="A recorded call. The customer asks about a late order in Hinglish, gives the order ID, asks to cancel, confirms the phone digits, and says yes. Only then does the agent cancel the order.">
+</p>
+
+<p align="center"><sub>A real screen recording at 2.5× speed. Chrome's speech recognition hears a generated voice. The replies come from the built-in <b>offline demo</b>, not from Moss.</sub></p>
+
+| | What happens in this call |
+|---|---|
+| **Understands the mix** | *"Mera order abhi tak deliver nahi hua hai, please check kar sakte ho?"* The agent answers in the language it was spoken to |
+| **Uses real records** | The order status comes from the database, never from the model's imagination |
+| **Checks before acting** | It asks for the last four digits of the phone number, then checks that the order can still be cancelled |
+| **Waits for a yes** | The cancellation is held on the server until the customer clearly agrees |
+| **Reports what happened** | The reference it reads out was created by the database, after the order was read again |
+
+## Inside the studio
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/flows.webp" alt="Flow Builder with the support workflow"><br><b>Flow Builder</b><br>Draw what the agent does. A path that reaches a cancellation without a confirmation step cannot be saved.</td>
+    <td width="50%"><img src="docs/media/studio.webp" alt="Agent Studio with the settings of AURA Care"><br><b>Agent Studio</b><br>Personality, languages, voice, tools and guardrails, with version history and restore.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/conversation.webp" alt="A saved conversation with its timeline"><br><b>Conversations</b><br>Every call keeps its transcript, its actions and a timeline in milliseconds.</td>
+    <td width="50%"><img src="docs/media/orders.webp" alt="The demo orders"><br><b>Orders</b><br>The database the agent reads and changes. All customers and orders are invented.</td>
+  </tr>
+</table>
+
+Also included: a support queue for tickets and callbacks, a searchable knowledge base, analytics, provider checks, and a second demo business (a spa that takes bookings) on the same platform.
+
+## How it works
+
+```mermaid
+flowchart LR
+  C([Customer]) -- voice --> V[Voice detection<br/>in the browser]
+  V --> S[Speech to text]
+  S --> T{Finished<br/>speaking?}
+  T -- yes --> M[moss/fastlane-1]
+  M -- asks for a tool --> G{Workflow gate}
+  G -- allowed --> D[(Orders, tickets,<br/>knowledge)]
+  G -- held or refused --> M
+  D -- result --> M
+  M -- sentence by sentence --> A[Text to speech]
+  A -- audio --> C
+  V -. customer interrupts:<br/>pause, then stop .-> A
+
+  classDef core fill:#6358dd,stroke:#5449c9,color:#ffffff
+  classDef gate fill:#fff0d5,stroke:#e6a23c,color:#5c3a00
+  classDef step fill:#f0eefd,stroke:#a99df8,color:#202033
+  class M core
+  class G,T gate
+  class C,V,S,D,A step
+```
+
+The rule that matters most is in the workflow gate: the model can ask to cancel an order at any time, but the backend runs it only after the customer has been verified, the order has been found eligible, and the customer has given a clear yes. The model cannot use an order ID or digits that the customer did not say. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API is described in [docs/API.md](docs/API.md), and interactively at http://localhost:8000/docs.
+
+**Interrupting takes two steps.** The agent pauses about 100 ms after the customer begins to speak. If they keep talking, the reply is dropped and the model is told what was really heard. If it was only a cough, the agent carries on from the same word.
+
+### Measured so far
+
+| Measurement | Result |
+|---|---|
+| Customer interrupts, agent falls silent | **103 ms** median, 150 ms p95 |
+| Interruptions understood and answered once | **22 of 22** |
+| End of speech to audible reply, **without any model** | **1.0 s** median, 1.4 s p95 |
+| Moss time to first token | **Not measured yet**, needs a project key |
+
+Taken on one Apple M4 laptop with generated voices as the microphone. Method and full table: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## Status
 
@@ -60,7 +146,9 @@ To run everything from one process, run `npm run build` in `frontend`, then star
 
 `MOSS_MODEL` defaults to `moss/fastlane-1` and `MOSS_BASE_URL` to `https://inference.moss.dev/v1`.
 
-## Configure speech
+<details>
+<summary><b>Configure speech providers</b></summary>
+<br>
 
 One Sarvam key covers both directions and is the suggested choice for Hinglish. Set any of these in `backend/.env`, press **Load keys** on the Integrations page, and use **Test connection**.
 
@@ -75,7 +163,11 @@ One Sarvam key covers both directions and is the suggested choice for Hinglish. 
 
 All keys stay in the backend. The frontend never receives them.
 
-### Other settings
+</details>
+
+<details>
+<summary><b>Other settings</b></summary>
+<br>
 
 | Variable | Purpose |
 |---|---|
@@ -84,6 +176,8 @@ All keys stay in the backend. The frontend never receives them.
 | `DATABASE_URL` | Defaults to SQLite in `backend/aura.db` |
 | `TIMEZONE` | Defaults to `Asia/Kolkata` |
 | `TRANSCRIPT_RETENTION_DAYS` | Defaults to 30. `0` keeps conversations until you delete them |
+
+</details>
 
 ## Try the live agent
 
@@ -112,7 +206,9 @@ The model sits between two other streaming services, so on every turn the custom
 - **Cancellation.** An interruption closes the stream, which stops generation.
 - **Evidence.** Every call stores the Moss request ID, time to first token, tokens and status, shown on the call screen and in the saved conversation.
 
-## Measure latency
+<details>
+<summary><b>Measure Moss latency with your key</b></summary>
+<br>
 
 No Moss latency is published here, because none has been measured yet. See [docs/BENCHMARK.md](docs/BENCHMARK.md) for the method. To measure it with your key:
 
@@ -125,22 +221,9 @@ You can also press **Run 30 prompts** on the **Analytics** page. The command sav
 
 The clock starts just before the request is sent and stops at the first text token, so network time and retries are included. The Moss reply cache is off. Two warm-up requests are not scored. Speech and tools are excluded, and appear separately in Analytics. Report p50 and p95 together with where you ran it: distance to the Moss region matters.
 
-## Architecture
+</details>
 
-```
-Browser                         FastAPI                                Providers
-microphone -> PCM 16 kHz  ----> voice session ---- audio ------------> speech to text
-                                    | transcript
-                                    v
-                                orchestrator ---- streaming ---------> moss/fastlane-1
-                                    |  ^ tool results                       |
-                                    v  |                                    | tool calls, text
-                                workflow gate -> tools -> database <--------+
-                                    | sentences
-speaker <- PCM 24 kHz   <-------- voice session ---------------------> text to speech
-```
-
-The rule that matters most is in the workflow gate: the model can ask to cancel an order at any time, but the backend runs it only after the customer has been verified, the order has been found eligible, and the customer has given a clear yes. The model cannot use an order ID or digits that the customer did not say. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The API is described in [docs/API.md](docs/API.md), and interactively at http://localhost:8000/docs.
+## Project layout
 
 ```
 backend/app/api         REST routes and the voice WebSocket
@@ -150,6 +233,8 @@ backend/tests           Backend tests
 frontend/src            React studio
 docs                    PRD, architecture, API, deployment, benchmark, demo script, checklist
 ```
+
+More detail: [architecture](docs/ARCHITECTURE.md), [API](docs/API.md) (interactive at http://localhost:8000/docs), [deployment](docs/DEPLOY.md), [demo script](docs/DEMO.md).
 
 ## Tests
 
