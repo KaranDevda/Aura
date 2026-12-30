@@ -73,7 +73,7 @@ class SarvamStt:
 
     async def connect(self):
         q = {"model": self.model, "language_code": "auto", "stream_type": "fast", "mode": self.mode, "endpointing": "vad",
-             "encoding": "linear16", "sample_rate": STT_RATE, "silence_duration_ms": 300, "min_speech_duration_ms": 200,
+             "encoding": "linear16", "sample_rate": STT_RATE, "silence_duration_ms": 150, "min_speech_duration_ms": 200,
              **({"keyterms": json.dumps(self.terms, ensure_ascii=False)} if self.terms and self.model == "saaras:v4" else {})}
         self.ws = await ws_connect(f"wss://api.sarvam.ai/speech-to-text-realtime/ws?{urlencode(q)}", {"API-SUBSCRIPTION-KEY": self.key}, "Sarvam")
 
@@ -82,7 +82,7 @@ class SarvamStt:
             await self.ws.send(json.dumps({"event": "audio_input", "audio": base64.b64encode(pcm[i:i + 8000]).decode()}))
 
     async def finalize(self):
-        """Nothing to send: “flush” exists only with manual endpointing. Sarvam's own detector settles the text after 300 ms."""
+        """Nothing to send: “flush” exists only with manual endpointing. Sarvam's own detector settles the text after 150 ms."""
 
     async def verify(self):
         """Sarvam accepts the socket first and rejects a bad key in its first message, so opening proves nothing."""

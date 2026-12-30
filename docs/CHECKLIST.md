@@ -23,11 +23,11 @@
 - [ ] Voice comparison side by side, phone calls, live transfer, store integrations, user accounts
 
 ## Before submitting
-- [ ] Add `MOSS_PROJECT_ID` and `MOSS_PROJECT_KEY`, and pass the connection test
-- [ ] Add a speech key (`SARVAM_API_KEY` suggested) and hold a real call
-- [ ] Run the 30-prompt benchmark and fill in [BENCHMARK.md](BENCHMARK.md)
+- [x] Add `MOSS_PROJECT_ID` and `MOSS_PROJECT_KEY`, and pass the connection test
+- [~] Add a speech key (`SARVAM_API_KEY` added) and hold a real call: still needs a call by a person on the current interruption rule
+- [x] Run the 30-prompt benchmark and fill in [BENCHMARK.md](BENCHMARK.md)
 - [ ] Deploy over HTTPS with `APP_ACCESS_TOKEN` set, using [DEPLOY.md](DEPLOY.md)
-- [ ] Publish the repository. Check first that no `.env` or database is included
+- [x] Publish the repository. Check first that no `.env` or database is included
 - [ ] Record the demo using [DEMO.md](DEMO.md)
 - [ ] Add the demo and deployment links to the README
 - [ ] Confirm the rules, the Indore portal deadline and the finale date on HiDevs. The brief sets 19 January 2027 as the internal deadline and 24 January as the finale

@@ -55,7 +55,7 @@ Order support is repetitive and urgent. Customers want to know where an order is
 - Time to first token (p50 and p95), and time until the customer hears a reply
 - Share of calls passed to people, and why
 
-The target for model time to first token is under 200 ms. It has not been measured yet, and it is not the same as the full voice delay.
+The target for model time to first token is under 200 ms. On 30 short prompts it was 157 ms median and 244 ms p95 ([BENCHMARK.md](BENCHMARK.md)). It is not the same as the full voice delay.
 
 ## Not included
 
