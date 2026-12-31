@@ -239,7 +239,7 @@ More detail: [architecture](docs/ARCHITECTURE.md), [API](docs/API.md) (interacti
 ## Tests
 
 ```bash
-cd backend && .venv/bin/pytest          # 197 tests
+cd backend && .venv/bin/pytest          # 202 tests
 cd frontend && npm test                 # 19 tests
 cd frontend && npm run build            # type check and production build
 ```
