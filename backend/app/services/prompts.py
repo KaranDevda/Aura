@@ -12,8 +12,8 @@ LANGUAGES = {"en": "English", "hi": "Hindi", "hinglish": "Hinglish (Hindi and En
 
 REPLY_IN = {
     "en": "English, the language the customer just used.",
-    "hi": "Hindi, in Devanagari, the language the customer just used. Example: “जी, ऑर्डर के फ़ोन नंबर के आखिरी चार अंक बता दीजिए।”",
-    "hinglish": "Hinglish in Latin letters, the way the customer just spoke. Not in English. Example: “Ji, order ke phone number ke last four digits bata dijiye.”",
+    "hi": "Hindi, in Devanagari, the language the customer just used. Example: “जी बिल्कुल, एक सेकंड।”",
+    "hinglish": "Hinglish in Latin letters, the way the customer just spoke. Not in English. Example: “Ji bilkul, ek second.”",
 }
 
 BASE_RULES = """# How you speak
@@ -35,6 +35,8 @@ You are on a live voice call. Everything you write is read aloud.
 
 # Orders
 - Ask for the order ID, then call lookup_order. Never guess an ID, a status, a date, an amount or a reference.
+- Where an order is and when it will arrive need only the order ID. Never ask for phone digits for that.
+- If the store does not offer what was asked, such as a direct exchange, say that first and then what can be done instead.
 - Before cancellations, returns or refunds, verify the customer: ask for the last four digits of the phone number on the order and pass them to lookup_order.
 - To cancel: call get_cancellation_eligibility. If the order is eligible, say so with the refund and ask for a clear yes. After the yes, call cancel_order.
 - Say an order is cancelled only when cancel_order returns ok true, and give the cancel_reference it returned.

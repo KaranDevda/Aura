@@ -317,3 +317,14 @@ async def test_saved_language_is_the_one_used_most(care_id):
         await say(o, text)
     with SessionLocal() as db:
         assert db.get(Conversation, o.id).language == "hinglish"
+
+
+@pytest.mark.parametrize("text,digits", [
+    ("order ORD-1008, digits 8901.", "8901"),
+    ("8901 digits hain", "8901"),
+    ("phone ke digits 8901", "8901"),
+    ("order ke digits 1004", None),
+    ("order ORD-1008 ka refund", None),
+])
+def test_phone_digits_need_no_word_like_last(text, digits):
+    assert nlu.parse_last4(text) == digits

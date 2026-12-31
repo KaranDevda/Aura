@@ -260,6 +260,10 @@ def parse_last4(text: str, bare: bool = False) -> str | None:
     t = spoken_digits(text)
     if m := re.search(_LAST4, t):
         return m[1][-4:]
+    # "digits 8901" or "8901 digits". "order ke digits 1004" is the order, not the phone.
+    for m in re.finditer(r"(?:\bdigits?\b|अंक)\D{0,20}?(?<!\d)(\d{4})(?!\d)|(?<!\d)(\d{4})(?!\d)(?= (?:(?:hain?|are|my|the|phone) )*digits?\b)", t):
+        if not re.search(r"(?:\border|\bo ?r ?d|\bid|ऑर्डर)(?: (?:ke|ka|number|no))* ?$", t[:m.start()]):
+            return m[1] or m[2]
     if phone := parse_phone(t):
         return phone[-4:]
     if bare and not re.search(r"\bo ?r ?d\b|\border\b|ऑर्डर", t) and (m := re.search(r"(?<!\d)(\d{4})(?!\d)", t)):

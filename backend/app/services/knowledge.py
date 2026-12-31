@@ -15,7 +15,7 @@ from ..models import Chunk, Document
 
 STOP = set("a an the is are was do does did you your i me my we our to of for in on at and or it this that can could will would "
            "what which how when where who there have has be with any if please tell about "
-           "kya hai hain ka ki ke ko se mein aap aapka mujhe main ho batao bataiye ji aur bhi koi hota hoti karte".split())
+           "kya hai hain ka ki ke ko se mein waise accha acha theek toh phir kar sakte sakta wale pehen ek aap aapka mujhe main ho batao bataiye ji aur bhi koi hota hoti karte".split())
 # Hinglish and near-synonyms mapped to the words the knowledge base uses.
 SYNONYMS = {"kitna": "price", "kitne": "price", "kitni": "price", "cost": "price", "charge": "price", "charges": "price", "rate": "price",
             "fee": "price", "fees": "price", "much": "price", "kahan": "location", "address": "location", "located": "location",
@@ -24,7 +24,7 @@ SYNONYMS = {"kitna": "price", "kitne": "price", "kitni": "price", "cost": "price
             "pay": "payment", "gaadi": "parking", "car": "parking", "long": "duration", "minutes": "duration", "der": "duration",
             "कितना": "price", "कितने": "price", "कीमत": "price", "कहाँ": "location", "कहां": "location", "पता": "location", "समय": "hours",
             "पार्किंग": "parking", "मसाज": "massage", "maalish": "massage", "malish": "massage",
-            "wapas": "return", "wapasi": "return", "वापस": "return", "रिटर्न": "return", "returned": "return", "returning": "return", "exchange": "return",
+            "wapas": "return", "wapasi": "return", "वापस": "return", "रिटर्न": "return", "returned": "return", "returning": "return",
             "paisa": "refund", "paise": "refund", "रिफंड": "refund", "refunded": "refund", "money": "refund", "kaise": "how", "din": "day", "दिन": "day",
             "cancelled": "cancel", "कैंसल": "cancel", "कैंसिल": "cancel", "रद्द": "cancel", "shipping": "delivery", "shipped": "delivery", "deliver": "delivery",
             "delivered": "delivery", "डिलीवरी": "delivery", "guarantee": "warranty", "वारंटी": "warranty", "cod": "payment", "headphone": "earbud", "earphone": "earbud"}

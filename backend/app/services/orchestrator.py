@@ -4,6 +4,7 @@ Knows nothing about sockets or audio. Voice, typed and flow-test sessions all dr
 """
 import json
 import logging
+import re
 
 from datetime import datetime, timedelta
 
@@ -19,6 +20,8 @@ from .workflow import Definition, Runtime, validate
 
 log = logging.getLogger("aura.orchestrator")
 MAX_ROUNDS = 6
+# Policy topics, looked up by name as well as by the whole sentence: (search word, what the customer may say)
+POLICY_TOPICS = (("warranty", r"warranty|guarantee|वारंटी"), ("exchange", r"exchange|\bsize\b.*\bbadal|badal.*\bsize\b|एक्सचेंज"))
 HISTORY_LIMIT, HISTORY_KEEP = 80, 40
 
 
@@ -126,11 +129,16 @@ class Orchestrator:
         yield {"type": "position", **self.position()}
 
         found = None
-        if "search_support_knowledge" in self.enabled and self._is_question(user_text):
+        topics = [name for name, pattern in POLICY_TOPICS if re.search(pattern, user_text.lower())]
+        if "search_support_knowledge" in self.enabled and (self._is_question(user_text) or topics):
             # Look the answer up front: it saves a model round trip, and greetings never trigger retrieval.
             result, ms = tools.execute("search_support_knowledge", {"query": user_text[:300]}, self.id)
             self.runtime.on_tool_result("search_support_knowledge", {}, result)
             found = result.get("passages", [])
+            # A topic named inside a long sentence, or as a second question, is too few of its words to be found above.
+            for topic in topics:
+                extra = tools.execute("search_support_knowledge", {"query": topic}, self.id)[0].get("passages", [])
+                found += [p for p in extra if p not in found]
             yield self._tool_event("search_support_knowledge", {"query": user_text[:300]}, result, ms, "orchestrator")
             yield {"type": "position", **self.position()}
 
