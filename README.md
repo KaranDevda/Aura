@@ -260,6 +260,15 @@ One process serves the API, the voice socket and the built frontend. It needs HT
 - Uploaded documents are treated as reference data. Even if text in one persuades the model to try something, the workflow gate still applies.
 - Keys are read from the environment and are never logged.
 
+## When something fails
+
+| Failure | What happens |
+|---|---|
+| Moss error or timeout | The reason and a Retry button are shown. The call stays open, and the offline rules never take over silently |
+| Speech to text drops | It reconnects a few times. Typing still works |
+| Text to speech fails | The next voice takes over from that sentence: macOS voice, then browser voice |
+| Network drops | The browser can rejoin the same call for 45 seconds |
+
 ## Known limitations
 
 - Deepgram, Cartesia and ElevenLabs have not been run with real keys.
